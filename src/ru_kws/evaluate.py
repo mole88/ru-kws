@@ -26,7 +26,8 @@ def main():
         parser.error("Dataset label mapping differs from checkpoint")
     device = choose_device(args.device)
     model = build_model(config, len(labels)).to(device)
-    model.load_state_dict(checkpoint["model_state_dict"])
+    state = checkpoint.get("ema_state_dict") or checkpoint["model_state_dict"]
+    model.load_state_dict(state)
     frontend = build_frontend(config).to(device)
     loader = make_loader(args.data_root, args.split, labels, config)
     report = evaluate_clips(model, frontend, loader, labels, device)
