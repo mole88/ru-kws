@@ -62,11 +62,12 @@ def _wrap_teacher_loader(loader, teacher_logits):
         t_logits = torch.stack([t for _, _, t in batch])
         return audio, labels, t_logits
 
+    is_random = loader.sampler is None or isinstance(loader.sampler, torch.utils.data.RandomSampler)
     return torch.utils.data.DataLoader(
         wrapped_ds,
         batch_size=loader.batch_size,
-        shuffle=(loader.sampler is None),
-        sampler=loader.sampler if not isinstance(loader.sampler, torch.utils.data.RandomSampler) else None,
+        shuffle=is_random,
+        sampler=None if is_random else loader.sampler,
         num_workers=loader.num_workers,
         collate_fn=kd_collate,
     )
