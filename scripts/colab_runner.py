@@ -43,32 +43,35 @@ def _sync_dir(src: Path, dst: Path, subdirs=("progress", "plans", "staged", "sou
     return copied
 
 
-def cmd_setup(_args) -> None:
-    os.environ["PYTHONUNBUFFERED"] = "1"
-    os.environ["HF_XET_HIGH_PERFORMANCE"] = "1"
-    _ensure_drive()
+def _run_inventory() -> None:
+    import torch
 
-    print("REPO HEAD:", subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], text=True).strip(), flush=True)
-    if shutil.which("ffmpeg") is None:
-        subprocess.run(["apt-get", "-qq", "update"], check=True)
-        subprocess.run(["apt-get", "-qq", "install", "-y", "ffmpeg"], check=True)
-
-    pkgs = [
-        "numpy>=1.24", "soundfile>=0.12", "PyYAML>=6", "matplotlib>=3.6", "packaging",
-        "pandas", "scipy", "scikit-learn", "tqdm", "ai-edge-litert", "litert-torch",
-        "datasets>=3.0", "huggingface_hub", "faster-whisper", "f5-tts",
-        "transformers>=4.45", "accelerate", "nvidia-cublas-cu12", "nvidia-cudnn-cu12",
-    ]
-    if sys.version_info >= (3, 13):
-        pkgs.append("audioop-lts")
-
-    print("Installing dependencies...", flush=True)
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", *pkgs], check=True)
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", str(REPO), "--no-deps"], check=True)
-
-    import torch, ai_edge_litert, litert_torch, transformers, faster_whisper  # noqa: F401
     gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
-    print(f"IMPORTS OK | torch={torch.__version__} cuda={torch.cuda.is_available()} gpu={gpu_name} transformers={transformers.__version__}", flush=True)
+    print(f"ENV | torch={torch.__version__} cuda={torch.cuda.is_available()} gpu={gpu_name}", flush=True)
+
+    # Quick TFLite exportability smoke check for v5 CMVN + SE + Attentive-Stats Pooling
+    from ru_kws.audio.frontend import LogMelFrontend
+    from ru_kws.export.tflite import AudioCommandModel, ExportableLogMelFrontend, verify_tflite_equivalence
+    from ru_kws.models.bcresnet import BCResNets
+    import litert_torch
+    import tempfile
+
+    ref_fe = LogMelFrontend(cmvn=True, cmvn_floor=1.0).cpu().float().eval()
+    exp_fe = ExportableLogMelFrontend(ref_fe).cpu().float().eval()
+    clf = BCResNets(base_c=64, num_classes=8, use_se=True, pooling="attentive_stats").cpu().float().eval()
+    mod = AudioCommandModel(exp_fe, clf).eval()
+    ex = torch.randn(1, 48000) * 0.05
+    with torch.no_grad():
+        edge = litert_torch.convert(mod, (ex,))
+    with tempfile.TemporaryDirectory() as td:
+        tp = Path(td) / "probe.tflite"
+        edge.export(str(tp))
+        rep = verify_tflite_equivalence(tp, clf, ref_fe, 16000, 48000, 8, atol=1e-3, rtol=1e-3, strict=True)
+        print(
+            f"V5 TFLITE PROBE OK | size={tp.stat().st_size / 1048576:.2f} MiB | "
+            f"max_diff={rep['max_logit_difference']:.6f} | flex_ops={rep['custom_or_flex_ops']}",
+            flush=True,
+        )
 
     mydrive = Path("/content/drive/MyDrive")
     print("\n=== MyDrive top-level ===", flush=True)
@@ -86,7 +89,6 @@ def cmd_setup(_args) -> None:
             else:
                 print(f"  {rel}/")
 
-    # Search MyDrive (depth<=4) for dataset/recording archives
     print("\n=== Relevant archives/WAVs across MyDrive (depth<=4) ===", flush=True)
     keywords = ("russian_commands", "v001", "v002", "v003", "v004", "sergey", "vanya", "continuous", "podcast", "ru_kws", "bcresnet")
     for p in sorted(mydrive.rglob("*")):
@@ -131,6 +133,37 @@ def cmd_setup(_args) -> None:
                     print(" ", n, zf.read(n).decode("utf-8", errors="ignore")[:1000])
 
     print("=== SETUP_AND_INVENTORY_DONE ===", flush=True)
+
+
+def cmd_setup(_args) -> None:
+    os.environ["PYTHONUNBUFFERED"] = "1"
+    os.environ["HF_XET_HIGH_PERFORMANCE"] = "1"
+    _ensure_drive()
+
+    print("REPO HEAD:", subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], text=True).strip(), flush=True)
+    if shutil.which("ffmpeg") is None:
+        subprocess.run(["apt-get", "-qq", "update"], check=True)
+        subprocess.run(["apt-get", "-qq", "install", "-y", "ffmpeg"], check=True)
+
+    pkgs = [
+        "numpy>=1.24", "soundfile>=0.12", "PyYAML>=6", "matplotlib>=3.6", "packaging",
+        "pandas", "scipy", "scikit-learn", "tqdm", "ai-edge-litert", "litert-torch",
+        "datasets>=3.0", "huggingface_hub", "faster-whisper", "f5-tts",
+        "transformers>=4.45", "accelerate", "nvidia-cublas-cu12", "nvidia-cudnn-cu12",
+    ]
+    if sys.version_info >= (3, 13):
+        pkgs.append("audioop-lts")
+
+    print("Installing dependencies...", flush=True)
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", *pkgs], check=True)
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", str(REPO), "--no-deps"], check=True)
+    _run_inventory()
+
+
+def cmd_inventory(_args) -> None:
+    os.environ["PYTHONUNBUFFERED"] = "1"
+    _ensure_drive()
+    _run_inventory()
 
 
 def _find_extracted_root(parent: Path) -> Path | None:
@@ -265,6 +298,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("setup")
+    sub.add_parser("inventory")
     pd = sub.add_parser("prepare-data")
     pd.add_argument("--dataset-name", default="russian_commands_v004_real_f5tts")
     pd.add_argument("--from-zip", default="")
@@ -287,6 +321,8 @@ def main():
     args = p.parse_args()
     if args.cmd == "setup":
         cmd_setup(args)
+    elif args.cmd == "inventory":
+        cmd_inventory(args)
     elif args.cmd == "prepare-data":
         cmd_prepare_data(args)
 
