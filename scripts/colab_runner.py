@@ -202,6 +202,55 @@ def _rewrite_plan_ref_paths(work_dir: Path) -> int:
     return changed
 
 
+def cmd_prune_f5_plan(args) -> None:
+    """Prune remaining F5-TTS plan to skip historical failures and cap counts for time budget."""
+    work_dir = Path(args.work_dir)
+    plan_path = work_dir / "plans" / "f5tts_plan.jsonl"
+    done_path = work_dir / "progress" / "f5tts_done.jsonl"
+    err_path = work_dir / "progress" / "f5tts_errors.jsonl"
+
+    plan_rows = [json.loads(l) for l in plan_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    done_ids = {json.loads(l)["id"] for l in done_path.read_text(encoding="utf-8").splitlines() if l.strip() and json.loads(l).get("status", "ok") == "ok"} if done_path.is_file() else set()
+    err_ids = {json.loads(l)["id"] for l in err_path.read_text(encoding="utf-8").splitlines() if l.strip()} if err_path.is_file() else set()
+
+    caps = {
+        ("train", "time_left"): args.train_time_left,
+        ("val", "time_left"): args.eval_time_left,
+        ("test", "time_left"): args.eval_time_left,
+        ("train", "unknown"): args.train_hard_unk,
+        ("val", "unknown"): args.eval_hard_unk,
+        ("test", "unknown"): args.eval_hard_unk,
+    }
+    counts = collections.Counter()
+    for r in plan_rows:
+        if r["id"] in done_ids:
+            counts[(r["split"], r["label"])] += 1
+
+    kept = []
+    todo_counts = collections.Counter()
+    for r in plan_rows:
+        key = (r["split"], r["label"])
+        if r["id"] in done_ids:
+            kept.append(r)
+            continue
+        if r["id"] in err_ids:
+            continue
+        cap = caps.get(key)
+        if cap is not None and counts[key] >= cap:
+            continue
+        # For already-saturated commands (next/back/repeat/start_timer), skip leftover stray retries if >=1800 in train
+        if r["label"] in ("next", "back", "repeat", "start_timer") and r["split"] == "train" and counts[key] >= 1800:
+            continue
+        kept.append(r)
+        counts[key] += 1
+        todo_counts[key] += 1
+
+    plan_path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept), encoding="utf-8")
+    print(f"Pruned plan: {len(plan_rows)} -> {len(kept)} | remaining todo={sum(todo_counts.values())}", flush=True)
+    for k, v in sorted(todo_counts.items()):
+        print(f"  todo {k}: {v} (final={counts[k]})", flush=True)
+
+
 def cmd_prepare_data(args) -> None:
     os.environ["PYTHONUNBUFFERED"] = "1"
     os.environ["HF_XET_HIGH_PERFORMANCE"] = "1"
@@ -680,6 +729,13 @@ def main():
     iv4 = sub.add_parser("inspect-v4")
     iv4.add_argument("--dataset-name", default="russian_commands_v004_real_f5tts")
 
+    pf = sub.add_parser("prune-f5-plan")
+    pf.add_argument("--work-dir", default=str(WORK_SSD / "v4_work" / "russian_commands_v004_real_f5tts"))
+    pf.add_argument("--train-time-left", type=int, default=1800)
+    pf.add_argument("--eval-time-left", type=int, default=350)
+    pf.add_argument("--train-hard-unk", type=int, default=1600)
+    pf.add_argument("--eval-hard-unk", type=int, default=350)
+
     ln = sub.add_parser("launch")
     ln.add_argument("--job", required=True)
     ln.add_argument("rest", nargs=argparse.REMAINDER)
@@ -743,6 +799,7 @@ def main():
         "setup": cmd_setup,
         "inventory": cmd_inventory,
         "inspect-v4": cmd_inspect_v4,
+        "prune-f5-plan": cmd_prune_f5_plan,
         "launch": cmd_launch,
         "status": cmd_status,
         "prepare-data": cmd_prepare_data,
