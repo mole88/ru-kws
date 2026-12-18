@@ -7,7 +7,24 @@ ROOT = Path(__file__).resolve().parents[1]
 cells = []
 
 
+SECTION_NOTES = {
+    "# Russian KWS": "Full baseline workflow for Colab. Supply a cleaned dataset archive and a private output directory on Drive. For a CPU demonstration with no external data, use the three numbered defense notebooks instead.",
+    "## 1. Setup": "Select your dataset and run name first. The setup fetches project source, records the commit, installs dependencies and validates the archive structure.",
+    "## 2. Training": "Train the baseline on the training split; use validation loss to select a checkpoint. Do not select an epoch using the final test.",
+    "## 3. PyTorch evaluation": "Read the best saved checkpoint and evaluate splits separately. Keep the validation report separate from the held-out test.",
+    "## 4. TFLite export": "Package the waveform frontend with the classifier. Compare features and logits before using the exported model with the decoder.",
+    "## 5. Clip evaluation": "Evaluate one prediction per clip. The synthetic held-out set and single-speaker diagnostic answer different questions.",
+    "## 6. Continuous command tests": "Slide the detector over an annotated recording, debounce window predictions, and score one detection per event.",
+    "## 7. Podcast false-positive test": "Use command-free audio here. Report false emissions per hour together with the actual recording duration.",
+    "## 8. Baseline comparison": "Evaluate both models on exactly the same examples and decoder settings. Saving comparable predictions makes paired changes inspectable.",
+}
+
+
 def add(kind, source, metadata=None):
+    if kind == "markdown":
+        heading = dedent(source).strip()
+        if heading in SECTION_NOTES:
+            source = heading + "\n\n" + SECTION_NOTES[heading]
     cell = dict(cell_type=kind, metadata=metadata or {}, id=f"cell-{len(cells):02d}",
                 source=dedent(source).strip() + "\n")
     if kind == "code":
@@ -31,7 +48,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 REPO_URL = "https://github.com/mole88/ru-kws.git"
-REPO_REF = "dev"
+REPO_REF = "master"
 DATASET_ZIP = Path("/content/drive/MyDrive/russian_commands/russian_commands_v003_clean.zip")
 RUN_NAME = "bcresnet_clean_v003_001"
 RUNS_ROOT = Path("/content/drive/MyDrive/russian_commands/runs")
@@ -116,7 +133,7 @@ def extract_cached(archive, parent):
     target = parent / digest
     marker = target / ".extraction_complete"
     if marker.exists():
-        print("Use unziped archive:", target)
+        print("Using cached archive:", target)
         return target, digest
     target.mkdir(parents=True, exist_ok=True)
     root = target.resolve()
@@ -621,7 +638,7 @@ if RUN_FINAL_TEST:
 else:
     print("Final tests disabled; set RUN_FINAL_TEST=True after fixing model settings.")
 ''')
-add('markdown', '### 5.4 Vanya held-out test clips')
+add('markdown', '### 5.4 Separate speaker diagnostic')
 add('code', r'''
 if RUN_VANYA_TEST:
     VANYA_REPORT = evaluate_clip_manifest("vanya_test", DATA_ROOT / "evaluation" / "vanya_test.jsonl")
@@ -635,7 +652,7 @@ add('code', r'''
 # WAV and annotation paths refer directly to Drive files. Add any number of sessions.
 # Each annotation JSON must use the original WAV frame clock.
 CONTINUOUS_CASES = [
-    # {"name": "sergey_session", "wav": Path("/content/drive/MyDrive/.../continuous.wav"),
+    # {"name": "session_01", "wav": Path("/content/drive/MyDrive/.../continuous.wav"),
     #  "annotations": Path("/content/drive/MyDrive/.../continuous.reviewed.json")},
     # {"name": "vanya_session", "wav": Path("/content/drive/MyDrive/.../continuous.wav"),
     #  "annotations": Path("/content/drive/MyDrive/.../continuous.reviewed.json")},
@@ -781,7 +798,7 @@ if RUN_BASELINE_COMPARISON:
     if file_sha256(BASELINE_MODEL) == file_sha256(ACTIVE_MODEL):
         raise ValueError("Baseline and candidate models have identical contents")
 ''')
-add('markdown', '### 8.2 Paired synthetic and Vanya clip tests')
+add('markdown', '### 8.2 Paired synthetic and speaker clip tests')
 add('code', r'''
 COMPARISON_DIR = None
 if RUN_BASELINE_COMPARISON:

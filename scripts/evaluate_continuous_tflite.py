@@ -73,17 +73,19 @@ def probabilities(scores, kind):
 
 class EventDecoder:
     """Top-1 threshold, consecutive windows, per-class release and cooldown."""
-    def __init__(self, names, ignored, threshold, consecutive, release, cooldown):
+    def __init__(self, names, ignored, threshold, consecutive, release, cooldown, class_thresholds=None):
         self.names, self.ignored = names, set(ignored)
         self.threshold, self.consecutive = threshold, consecutive
         self.release, self.cooldown = release, cooldown
+        self.class_thresholds = dict(class_thresholds or {})
         self.state = {name: dict(count=0, armed=True, inactive=None, last=-math.inf)
                       for name in names if name not in self.ignored}
 
     def step(self, time_seconds, probs):
         index = int(np.argmax(probs))
         winner = self.names[index]
-        candidate = winner if probs[index] >= self.threshold and winner not in self.ignored else None
+        req_threshold = self.class_thresholds.get(winner, self.threshold)
+        candidate = winner if probs[index] >= req_threshold and winner not in self.ignored else None
         emitted = None
         for name, state in self.state.items():
             if name != candidate:
@@ -150,6 +152,7 @@ def parser():
     p.add_argument('--resample', action='store_true')
     p.add_argument('--output-kind', choices=['logits', 'probabilities'], default='logits')
     p.add_argument('--threshold', type=float, default=.5)
+    p.add_argument('--thresholds-json', type=Path, help='Optional JSON mapping class_name -> threshold')
     p.add_argument('--min-consecutive', type=int, default=2)
     p.add_argument('--release-seconds', type=float, default=.3)
     p.add_argument('--cooldown-seconds', type=float, default=1)
@@ -229,8 +232,12 @@ def main(argv=None):
     if status == 'draft':
         print('PROVISIONAL: draft keyboard annotations, not reviewed speech boundaries.', flush=True)
     print(f'Duration: {duration:.3f}s; events: {len(events)}; original rate: {original_rate} Hz', flush=True)
+    class_thresholds = None
+    if args.thresholds_json is not None:
+        raw_thresh = json.loads(args.thresholds_json.read_text(encoding='utf-8-sig'))
+        class_thresholds = {str(k): float(v) for k, v in raw_thresh.items()}
     decoder = EventDecoder(names, args.ignore_labels, args.threshold, args.min_consecutive,
-                           args.release_seconds, args.cooldown_seconds)
+                           args.release_seconds, args.cooldown_seconds, class_thresholds=class_thresholds)
     detections = []
     windows_count = 0
     with (args.output_dir / 'windows.csv').open('w', newline='', encoding='utf-8') as stream:

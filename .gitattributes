@@ -1,0 +1,6 @@
+# Training checkpoints identify research workers by their exact source bytes.
+scripts/whisper_kd.py text eol=lf
+scripts/feature_kd.py text eol=lf
+scripts/temporal_study.py text eol=lf
+src/ru_kws/models/temporal_kd.py text eol=lf
+*.ipynb text eol=lf

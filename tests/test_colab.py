@@ -81,12 +81,14 @@ def test_notebook_measurements_are_unique_and_read_legacy_runs(tmp_path):
         assert record['inputs']['checkpoint']['sha256'] == hashlib.sha256(b'current').hexdigest()
 
 
-def test_notebook_headings_only_and_continuous_stage_present():
+def test_notebook_sections_explain_their_outputs_and_include_streaming():
     cells = notebook()['cells']
     for cell in cells:
         if cell['cell_type'] == 'markdown':
             lines = cell['source'].strip().splitlines()
-            assert len(lines) == 1 and lines[0].startswith('#')
+            assert lines[0].startswith('#')
+            if lines[0].startswith('## '):
+                assert len(lines) >= 3 and lines[2].strip()
     assert any('scripts/evaluate_continuous_tflite.py' in c['source'] for c in cells)
     assert any("'timeline.png'" in c['source'] for c in cells)
 
@@ -97,7 +99,7 @@ def test_notebook_has_separate_clean_views_and_negative_baseline_tests():
     assert not any('\u0400' <= char <= '\u04ff' for char in sources)
     for heading in ['## 5. Clip evaluation', '## 6. Continuous command tests',
                     '## 7. Podcast false-positive test', '## 8. Baseline comparison']:
-        assert any(c['source'].strip()==heading for c in cells)
+        assert any(c['source'].strip().splitlines()[0]==heading for c in cells)
     assert 'preflight_audio' not in sources and 'prepare_vanya' not in sources
     assert 'embedded_tools' not in sources
     assert 'Evaluation tools are embedded' not in sources
