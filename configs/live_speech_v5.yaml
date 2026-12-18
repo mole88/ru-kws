@@ -1,0 +1,90 @@
+seed: 42
+audio:
+  sample_rate: 16000
+  window_seconds: 3.0
+frontend:
+  n_fft: 512
+  win_length: 480
+  hop_length: 160
+  n_mels: 40
+  power: 2.0
+  center: true
+  log_eps: 0.000001
+  cmvn: true
+  cmvn_floor: 1.0
+model:
+  name: bcresnet
+  base_c: 64
+  use_se: true
+  pooling: attentive_stats
+training:
+  batch_size: 64
+  num_workers: 2
+  max_epochs: 80
+  learning_rate: 0.001
+  optimizer: adamw
+  weight_decay: 0.01
+  scheduler: cosine
+  warmup_epochs: 5
+  min_lr: 0.000005
+  label_smoothing: 0.05
+  early_stopping_patience: 15
+  scheduler_patience: 4
+  grad_clip_norm: 5.0
+  ema_decay: 0.999
+  amp: true
+  mixup_alpha: 0.3
+  mixup_prob: 0.25
+  class_balanced_sampling: true
+  balance_power: 0.5
+augmentation:
+  right_edge_prob: 0.35
+  speed:
+    enabled: true
+    probability: 0.6
+    rate_range: [0.85, 1.15]
+  speech_context:
+    enabled: true
+    probability: 0.55
+    right_edge_prob: 0.35
+    context_rel_db: [-9.0, 3.0]
+    interfering_prob: 0.15
+    interfering_snr_db: [10.0, 22.0]
+  reverb:
+    enabled: true
+    manifest: augmentation/mit_rirs/manifest.jsonl
+    probability: 0.55
+    max_rir_seconds: 1.0
+    exclude_labels: [background]
+  mic_eq:
+    enabled: true
+    probability: 0.65
+    exclude_labels: []
+  soft_clip:
+    enabled: true
+    probability: 0.25
+    drive_range: [1.2, 3.0]
+    exclude_labels: [background]
+  background:
+    enabled: true
+    probability: 0.92
+    snr_db: [-3.0, 25.0]
+    active_snr: true
+    min_noise_floor_db: -55.0
+    exclude_labels: [background]
+  silence_bg:
+    enabled: true
+    silence_prob: 0.15
+    low_level_prob: 0.35
+    low_db_range: [-75.0, -45.0]
+  gain:
+    enabled: true
+    probability: 0.85
+    gain_db: [-18.0, 12.0]
+  specaugment:
+    enabled: true
+    frequency_masking_para: 7
+    time_masking_para: 20
+    frequency_mask_num: 2
+    time_mask_num: 2
+    fill_mode: mean

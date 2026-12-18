@@ -16,3 +16,11 @@ runs/
 /local_steam_test/
 /local_stream_test/
 /local_streaming_test/
+
+# Research artifacts and local notebook environments
+.qa-work/
+/weights/
+/recordings/
+*.wav
+*.onnx
+*.nbconvert.ipynb

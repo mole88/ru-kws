@@ -11,6 +11,8 @@ dependencies = ["torch>=2.5,<3", "torchaudio>=2.5,<3", "numpy>=1.24", "soundfile
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+notebooks = ["jupyterlab>=4,<5", "ipykernel>=6", "nbclient>=0.10", "nbformat>=5.10", "mistune>=3.0,<4", "matplotlib>=3.8,<4"]
+distillation = ["openai-whisper==20250625"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

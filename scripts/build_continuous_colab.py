@@ -8,7 +8,7 @@ cells = []
 
 
 def add(kind, source):
-    cell = dict(cell_type=kind, metadata={}, source=source.strip() + '\n')
+    cell = dict(cell_type=kind, metadata={}, id=f'event-{len(cells):02d}', source=source.strip() + '\n')
     if kind == 'code':
         cell.update(execution_count=None, outputs=[])
     cells.append(cell)
@@ -21,9 +21,7 @@ Run from top to bottom in Colab. No retraining or GPU is required.
 Use the same checkpoint that produced the TFLite file: its labels, sample rate
 and window length define the model contract. The model must include its frontend.
 
-Upload `continuous-evaluation-tools.zip` when prompted in section 2. This bundle
-contains only two Python scripts; recordings and model files stay on your Drive.
-The notebook does not depend on whether the new scripts have been pushed to GitHub.
+Set the input paths below. The evaluation code is checked out from this project's public GitHub repository. Use a commit hash as SOURCE_REF to repeat an exact revision.
 ''')
 add('code', '''
 from google.colab import drive
@@ -33,7 +31,9 @@ drive.mount('/content/drive')
 ARCHIVE = Path('/content/drive/MyDrive/russian_commands/recordings.zip')
 RUN_DIR = Path('/content/drive/MyDrive/russian_commands/runs/bcresnet_run_003')
 MODEL = RUN_DIR / 'export/bcresnet_with_frontend_fp32.tflite'
-CHECKPOINT = RUN_DIR / 'best.pt'
+CHECKPOINT = RUN_DIR / 'checkpoints/best.pt'
+if not CHECKPOINT.is_file():  # Earlier runs kept best.pt at the run root.
+    CHECKPOINT = RUN_DIR / 'best.pt'
 REPORT_PARENT = Path('/content/drive/MyDrive/russian_commands/continuous_evaluations')
 
 # Decoder settings are starting values, not tuned operating thresholds.
@@ -44,25 +44,23 @@ RELEASE_SECONDS = 0.3
 COOLDOWN_SECONDS = 1.0
 EARLY_TOLERANCE = 0.0
 LATE_TOLERANCE = 1.0
-ALLOW_DRAFT = True  # Provisional metrics; use False for a reviewed final evaluation.
+ALLOW_DRAFT = False  # Enable only to label an exploratory evaluation as provisional.
+SOURCE_REF = 'master'  # Or use an exact Git commit.
 ''')
 add('markdown', '## 2. Load evaluation tools and dependencies')
 add('code', '''
 import subprocess
 import sys
-import io
+import tempfile
 import zipfile
-from google.colab import files
 
-CODE_DIR = Path('/content/continuous_eval_code')
-CODE_DIR.mkdir(exist_ok=True)
-uploaded = files.upload()  # Select continuous-evaluation-tools.zip from your PC.
-bundles = [data for name, data in uploaded.items() if name.endswith('.zip')]
-if len(bundles) != 1:
-    raise ValueError('Upload exactly one continuous-evaluation-tools.zip')
-with zipfile.ZipFile(io.BytesIO(bundles[0])) as bundle:
-    for name in ['evaluate_tflite.py', 'evaluate_continuous_tflite.py']:
-        (CODE_DIR / name).write_bytes(bundle.read(name))
+checkout = Path(tempfile.mkdtemp(prefix='ru_kws_eval_'))
+subprocess.run(['git', 'init', '-q', str(checkout)], check=True)
+url = 'https://github.com/mole88/ru-kws.git'
+subprocess.run(['git', '-C', str(checkout), 'fetch', '-q', '--depth=1', url, SOURCE_REF], check=True)
+subprocess.run(['git', '-C', str(checkout), 'checkout', '-q', '--detach', 'FETCH_HEAD'], check=True)
+print('Source revision:', subprocess.check_output(['git', '-C', str(checkout), 'rev-parse', 'HEAD'], text=True).strip())
+CODE_DIR = checkout / 'scripts'
 subprocess.run([sys.executable, '-m', 'pip', 'install', '-q',
                 'ai-edge-litert', 'numpy', 'soundfile', 'scipy', 'tqdm',
                 'pandas', 'matplotlib'], check=True)
